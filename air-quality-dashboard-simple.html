@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Air Quality & Health Advisory</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap');
+
+  :root{
+    --canvas:#0A0F16;
+    --ink:#F2F5F7;
+    --ink-soft:rgba(242,245,247,0.62);
+    --ink-faint:rgba(242,245,247,0.38);
+    --line:rgba(255,255,255,0.14);
+    --line-soft:rgba(255,255,255,0.08);
+    --accent:#6EC1E4;
+    --accent-dim:rgba(110,193,228,0.16);
+
+    --display:'Space Grotesk', sans-serif;
+    --body:'Inter', system-ui, sans-serif;
+    --mono:'JetBrains Mono', monospace;
+
+    --glass-bg:rgba(255,255,255,0.07);
+    --glass-bg-strong:rgba(10,16,22,0.74);
+    --glass-border:rgba(255,255,255,0.16);
+    --glass-shadow:0 10px 36px rgba(0,0,0,0.45);
+  }
+
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--canvas);
+    color:var(--ink);
+    font-family:var(--body);
+    line-height:1.55;
+    min-height:100vh;
+    overflow-x:hidden;
+  }
+
+  /* ---------- atmosphere backdrop ---------- */
+  .atmosphere{
+    position:fixed; inset:0; z-index:0; overflow:hidden; pointer-events:none;
+  }
+  .blob{
+    position:absolute; width:62vmax; height:62vmax; border-radius:50%;
+    top:50%; left:50%; transform:translate(-50%,-50%);
+    background:radial-gradient(circle at 32% 30%, var(--blob-color, #3A6EA5) 0%, transparent 68%);
+    filter:blur(90px);
+    opacity:0;
+    transition:opacity 1.1s ease;
+    animation:drift 36s ease-in-out infinite alternate;
+  }
+  #blobA{opacity:.5; animation-delay:0s;}
+  #blobB{animation-delay:-18s;}
+  @keyframes drift{
+    0%{ transform:translate(-54%,-48%) scale(1); }
+    100%{ transform:translate(-46%,-54%) scale(1.12); }
+  }
+  .vignette{
+    position:fixed; inset:0; z-index:1; pointer-events:none;
+    background:radial-gradient(ellipse at center, transparent 35%, rgba(10,15,22,0.55) 100%);
+  }
+  @media (prefers-reduced-motion:reduce){
+    .blob{animation:none;}
+  }
+
+  .wrap{position:relative; z-index:2; max-width:1080px; margin:0 auto; padding:34px 22px 70px;}
+
+  header.top{
+    display:flex; justify-content:space-between; align-items:flex-end;
+    flex-wrap:wrap; gap:14px;
+    padding-bottom:18px;
+    margin-bottom:26px;
+    border-bottom:1px solid var(--line-soft);
+  }
+  header.top .eyebrow{
+    font-family:var(--mono); font-size:11px; letter-spacing:.16em;
+    text-transform:uppercase; color:var(--ink-faint); margin-bottom:6px;
+  }
+  header.top h1{
+    font-family:var(--display); font-weight:700; font-size:28px; margin:0;
+    letter-spacing:-0.01em; color:var(--ink);
+  }
+  header.top .updated{
+    font-family:var(--mono); font-size:11px; color:var(--ink-faint); text-align:right;
+  }
+
+  /* ---------- glass base ---------- */
+  .glass{
+    position:relative;
+    background:var(--glass-bg);
+    backdrop-filter:blur(22px) saturate(160%);
+    -webkit-backdrop-filter:blur(22px) saturate(160%);
+    border:1px solid var(--glass-border);
+    box-shadow:var(--glass-shadow);
+    overflow:hidden;
+  }
+  .glass::before{
+    content:''; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
+    background:linear-gradient(180deg, rgba(255,255,255,0.16), rgba(255,255,255,0) 42%);
+  }
+
+  .search-panel{
+    border-radius:999px;
+    padding:9px 9px 9px 20px;
+    margin-bottom:22px;
+    display:flex; gap:8px; flex-wrap:wrap; align-items:center;
+  }
+  .search-panel input[type=text]{
+    flex:1; min-width:200px;
+    font-family:var(--body); font-size:14px;
+    padding:10px 4px; border:none; border-radius:999px;
+    background:transparent; color:var(--ink);
+  }
+  .search-panel input::placeholder{color:var(--ink-faint);}
+  .search-panel input:focus{outline:none;}
+
+  button{
+    font-family:var(--body); font-weight:600; font-size:13.5px;
+    border:none; border-radius:999px; padding:11px 20px; cursor:pointer;
+  }
+  button.primary{background:var(--ink); color:#0A0F16;}
+  button.primary:hover{background:#fff;}
+  button.secondary{background:rgba(255,255,255,0.08); color:var(--accent); border:1px solid rgba(110,193,228,0.4);}
+  button.secondary:hover{background:rgba(110,193,228,0.14);}
+  button:focus-visible{outline:2px solid var(--accent); outline-offset:2px;}
+  button:disabled{opacity:.5; cursor:default;}
+
+  .results-list{
+    border-radius:20px;
+    margin-bottom:22px;
+  }
+  .results-list .rl-head{
+    font-family:var(--mono); font-size:11px; text-transform:uppercase; letter-spacing:.08em;
+    color:var(--ink-faint); padding:12px 16px; border-bottom:1px solid var(--line-soft);
+  }
+  .results-list button.rl-item{
+    display:block; width:100%; text-align:left; background:none; border:none;
+    border-bottom:1px solid var(--line-soft); padding:13px 16px; font-family:var(--body);
+    font-size:14px; color:var(--ink); cursor:pointer; border-radius:0;
+  }
+  .results-list button.rl-item:last-child{border-bottom:none;}
+  .results-list button.rl-item:hover{background:rgba(255,255,255,0.06);}
+  .results-list button.rl-item span{display:block; font-size:12px; color:var(--ink-faint); margin-top:2px;}
+
+  .status-msg{
+    font-family:var(--mono); font-size:13px; color:var(--ink-soft);
+    padding:46px 20px; text-align:center; border-radius:20px;
+    border:1px dashed var(--line);
+  }
+  .status-msg.error{color:#FF9B91; border-color:rgba(239,91,91,0.5); background:rgba(239,91,91,0.08);}
+
+  .top-row{display:grid; grid-template-columns:340px 1fr; gap:22px; margin-bottom:22px;}
+  @media (max-width:760px){.top-row{grid-template-columns:1fr;} .wrap{padding:22px 14px 48px;} .search-panel{border-radius:22px;} .search-panel button{flex:1;} .simple-note{margin:0 0 14px;font-size:13px;color:var(--ink-soft);}
+  .pollutant-grid{grid-template-columns:repeat(2,1fr);}}
+
+  .panel{border-radius:24px; margin-bottom:0;}
+  .panel-head{
+    font-family:var(--mono); font-size:11px; letter-spacing:.1em; text-transform:uppercase;
+    color:var(--ink-faint); padding:13px 18px; border-bottom:1px solid var(--line-soft);
+  }
+  .panel-body{padding:20px;}
+
+  .loc-name{font-family:var(--display); font-weight:600; font-size:17px; color:var(--ink);}
+  .loc-meta{font-family:var(--mono); font-size:11.5px; color:var(--ink-faint); margin-top:3px;}
+
+  .gauge-wrap{display:flex; flex-direction:column; align-items:center; padding:10px 0 0;}
+  .gauge-glow{filter:drop-shadow(0 0 22px rgba(110,193,228,0.35)); transition:filter .5s ease;}
+  .gauge-num{font-family:var(--mono); font-weight:700; font-size:42px; line-height:1; margin-top:2px;}
+  .gauge-wrap svg{display:block; margin-bottom:4px;}
+  .gauge-aqi-label{margin-top:0;}
+  .gauge-cat{font-family:var(--display); font-weight:600; font-size:15px; margin-top:6px; color:var(--ink);}
+  .gauge-aqi-label{font-family:var(--mono); font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:var(--ink-faint);}
+
+  .advisory{
+    border-radius:14px; padding:14px 16px; font-size:14px; margin-top:16px;
+    border:1px solid; color:var(--ink);
+  }
+  .advisory strong{display:block; font-family:var(--display); font-size:13.5px; margin-bottom:4px; text-transform:uppercase; letter-spacing:.02em;}
+
+  .simple-note{margin:0 0 14px;font-size:13px;color:var(--ink-soft);}
+  .pollutant-grid{
+    display:grid; grid-template-columns:repeat(auto-fit, minmax(140px,1fr)); gap:10px;
+  }
+  .pollutant-card{
+    border:1px solid var(--line-soft); border-radius:14px; padding:13px;
+    background:var(--glass-bg-strong);
+    backdrop-filter:blur(8px);
+    -webkit-backdrop-filter:blur(8px);
+  }
+  .pollutant-card .pname{font-family:var(--mono); font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-faint);}
+  .pollutant-card .pval{font-family:var(--mono); font-weight:700; font-size:19px; margin-top:4px; color:var(--ink);}
+  .pollutant-card .punit{font-family:var(--mono); font-size:10.5px; color:var(--ink-faint);}
+
+  .chart-wrap{padding:20px; height:260px;}
+
+  .scale-key{display:flex; flex-wrap:wrap; gap:10px; padding:0 20px 18px; font-family:var(--mono); font-size:10.5px; color:var(--ink-faint);}
+  .scale-key span{display:flex; align-items:center; gap:5px;}
+  .scale-key i{width:10px; height:10px; border-radius:3px; display:inline-block;}
+
+  footer.note{
+    margin-top:28px; font-size:12px; color:var(--ink-faint);
+    border-top:1px solid var(--line-soft); padding-top:16px;
+  }
+  footer.note strong{color:var(--ink-soft);}
+
+  .hidden{display:none !important;}
+</style>
+</head>
+<body>
+
+<div class="atmosphere" aria-hidden="true">
+  <div class="blob" id="blobA"></div>
+  <div class="blob" id="blobB"></div>
+</div>
+<div class="vignette" aria-hidden="true"></div>
+
+<div class="wrap">
+
+  <header class="top">
+    <div>
+      <div class="eyebrow">Air quality right now</div>
+      <h1>Air Quality: Simple Health Guide</h1>
+    </div>
+    <div class="updated" id="updatedAt"></div>
+  </header>
+
+  <div class="search-panel glass">
+    <input type="text" id="cityInput" placeholder="Enter a city, for example Hyderabad" autocomplete="off">
+    <button class="primary" id="searchBtn" type="button">Search</button>
+    <button class="secondary" id="geoBtn" type="button">My location</button>
+  </div>
+
+  <div id="resultsArea"></div>
+
+  <div id="mainArea">
+    <div class="status-msg">Search a city or use your location to see current air quality and a 7-day trend.</div>
+  </div>
+
+  <footer class="note">
+    <strong>Data source:</strong> Open-Meteo Air Quality &amp; Geocoding APIs (free, no key required). Pollutant and AQI figures are <strong>model-based estimates</strong> (CAMS atmospheric model), not direct ground-sensor readings — treat them as a general guide, not a precise measurement.
+    <br><strong>Not medical advice.</strong> Health guidance below follows standard US EPA AQI categories and is general-purpose, not personalized.
+  </footer>
+</div>
+
+<script>
+(function(){
+
+  function hexToRgba(hex, alpha){
+    const h = hex.replace('#','');
+    const r = parseInt(h.substring(0,2),16), g = parseInt(h.substring(2,4),16), b = parseInt(h.substring(4,6),16);
+    return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
+  }
+
+  const AQI_BANDS = [
+    {max:50,  key:'good',           color:'#57D68D', label:'Good',
+      advice:'The air is clean. It is safe for everyone to do normal outdoor activities.'},
+    {max:100, key:'moderate',       color:'#F4C95D', label:'Moderate',
+      advice:'The air is okay for most people. If you have asthma, heart or lung problems, take breaks during long outdoor activity.'},
+    {max:150, key:'usg',            color:'#F2994A', label:'Unhealthy for Sensitive Groups',
+      advice:'People with asthma, heart or lung problems, children, and older adults should spend less time doing hard outdoor activity.'},
+    {max:200, key:'unhealthy',      color:'#EF5B5B', label:'Unhealthy',
+      advice:'The air is unhealthy. Everyone should reduce outdoor activity. People with breathing or heart problems should stay indoors when possible.'},
+    {max:300, key:'very-unhealthy', color:'#B084E8', label:'Very Unhealthy',
+      advice:'The air is very unhealthy. Stay indoors when possible, keep windows closed, and avoid exercise outside.'},
+    {max:500, key:'hazardous',      color:'#C5526B', label:'Hazardous',
+      advice:'The air is dangerous. Stay indoors, avoid outdoor activity, and use an air purifier if available.'},
+  ];
+
+  function bandFor(aqi){
+    if(aqi == null || isNaN(aqi)) return null;
+    return AQI_BANDS.find(b => aqi <= b.max) || AQI_BANDS[AQI_BANDS.length-1];
+  }
+
+  const GEOCODE_URL = 'https://geocoding-api.open-meteo.com/v1/search';
+  const AIRQ_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';
+
+  const resultsArea = document.getElementById('resultsArea');
+  const mainArea = document.getElementById('mainArea');
+  const updatedAt = document.getElementById('updatedAt');
+
+  function setStatus(msg, isError){
+    mainArea.innerHTML = '<div class="status-msg' + (isError?' error':'') + '">' + msg + '</div>';
+  }
+
+  function clearResults(){ resultsArea.innerHTML = ''; }
+
+  // ---------- atmosphere crossfade ----------
+  const blobA = document.getElementById('blobA');
+  const blobB = document.getElementById('blobB');
+  let activeBlob = 'a';
+  blobA.style.setProperty('--blob-color', '#3A6EA5');
+
+  function setAtmosphere(hexColor){
+    const incoming = activeBlob === 'a' ? blobB : blobA;
+    const outgoing = activeBlob === 'a' ? blobA : blobB;
+    incoming.style.setProperty('--blob-color', hexColor);
+    requestAnimationFrame(() => {
+      incoming.style.opacity = '.5';
+      outgoing.style.opacity = '0';
+    });
+    activeBlob = activeBlob === 'a' ? 'b' : 'a';
+  }
+
+  // ---------- search ----------
+  document.getElementById('searchBtn').addEventListener('click', doSearch);
+  document.getElementById('cityInput').addEventListener('keydown', e => {
+    if(e.key === 'Enter') doSearch();
+  });
+
+  async function doSearch(){
+    const q = document.getElementById('cityInput').value.trim();
+    if(!q){ setStatus('Type a city name first.', false); return; }
+    clearResults();
+    setStatus('Searching for "' + q + '"…', false);
+    try{
+      const res = await fetch(GEOCODE_URL + '?name=' + encodeURIComponent(q) + '&count=6&language=en&format=json');
+      if(!res.ok) throw new Error('Geocoding API returned status ' + res.status);
+      const data = await res.json();
+      if(!data.results || data.results.length === 0){
+        setStatus('No locations found for "' + q + '". Try a different spelling or a nearby major city.', false);
+        return;
+      }
+      if(data.results.length === 1){
+        loadLocation(data.results[0]);
+      }else{
+        showResultPicker(data.results);
+      }
+    }catch(err){
+      setStatus('Could not reach the geocoding service: ' + err.message + '. Check your connection and try again.', true);
+    }
+  }
+
+  function showResultPicker(results){
+    setStatus('Multiple matches — pick the right one.', false);
+    const items = results.map((r,i) => '\n      <button class="rl-item" data-idx="' + i + '" type="button">\n        ' +
+      r.name + (r.admin1 ? ', ' + r.admin1 : '') + ', ' + (r.country || '') +
+      '\n        <span>lat ' + r.latitude.toFixed(2) + ', lon ' + r.longitude.toFixed(2) + '</span>\n      </button>').join('');
+    resultsArea.innerHTML = '\n      <div class="results-list glass">\n        <div class="rl-head">Select a location</div>\n        ' + items + '\n      </div>';
+    resultsArea.querySelectorAll('.rl-item').forEach(btn => {
+      btn.addEventListener('click', () => {
+        clearResults();
+        loadLocation(results[parseInt(btn.dataset.idx,10)]);
+      });
+    });
+  }
+
+  // ---------- geolocation ----------
+  document.getElementById('geoBtn').addEventListener('click', () => {
+    if(!navigator.geolocation){
+      setStatus('Your browser does not support geolocation. Search by city name instead.', true);
+      return;
+    }
+    setStatus('Getting your location…', false);
+    navigator.geolocation.getCurrentPosition(
+      pos => loadLocation({
+        name:'Your location', country:'', admin1:'',
+        latitude:pos.coords.latitude, longitude:pos.coords.longitude
+      }),
+      err => setStatus('Could not get your location (' + err.message + '). Search by city name instead.', true)
+    );
+  });
+
+  // ---------- load air quality ----------
+  let chartInstance = null;
+
+  async function loadLocation(loc){
+    setStatus('Loading air quality for ' + loc.name + '…', false);
+    try{
+      const url = AIRQ_URL +
+        '?latitude=' + loc.latitude +
+        '&longitude=' + loc.longitude +
+        '&hourly=pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,us_aqi' +
+        '&timezone=auto&past_days=6&forecast_days=1';
+      const res = await fetch(url);
+      if(!res.ok) throw new Error('Air quality API returned status ' + res.status);
+      const data = await res.json();
+      if(!data.hourly || !data.hourly.time || data.hourly.time.length === 0){
+        setStatus('No air quality data available for this location.', true);
+        return;
+      }
+      renderLocation(loc, data);
+    }catch(err){
+      setStatus('Could not load air quality data: ' + err.message + '. The API may be unreachable — check your connection.', true);
+    }
+  }
+
+  function nearestIndex(times){
+    const now = Date.now();
+    let bestIdx = 0, bestDiff = Infinity;
+    times.forEach((t,i) => {
+      const diff = Math.abs(new Date(t).getTime() - now);
+      if(diff < bestDiff){ bestDiff = diff; bestIdx = i; }
+    });
+    return bestIdx;
+  }
+
+  function dailyMaxAqi(times, values){
+    const byDate = {};
+    times.forEach((t,i) => {
+      const v = values[i];
+      if(v == null) return;
+      const day = t.slice(0,10);
+      if(!(day in byDate) || v > byDate[day]) byDate[day] = v;
+    });
+    return Object.keys(byDate).sort().map(day => ({day, value: byDate[day]}));
+  }
+
+  function gaugeSVG(aqi, color){
+    const clamped = Math.max(0, Math.min(500, aqi));
+    const pct = clamped / 500;
+    const angle = pct * 180;
+    const r = 80, cx = 100, cy = 100;
+    function pt(deg){
+      const rad = (Math.PI/180) * (180 - deg);
+      return [cx - r*Math.cos(rad), cy - r*Math.sin(rad)];
+    }
+    let bandPaths = '';
+    let startDeg = 0;
+    AQI_BANDS.forEach(b => {
+      const endDeg = Math.min(180, (b.max/500)*180);
+      const [x1,y1] = pt(startDeg);
+      const [x2,y2] = pt(endDeg);
+      const large = (endDeg-startDeg) > 180 ? 1 : 0;
+      bandPaths += '<path d="M ' + x1 + ' ' + y1 + ' A ' + r + ' ' + r + ' 0 ' + large + ' 1 ' + x2 + ' ' + y2 + '" stroke="' + b.color + '" stroke-width="14" fill="none" stroke-linecap="butt" opacity="0.9"/>';
+      startDeg = endDeg;
+    });
+    const [nx, ny] = pt(angle);
+    return '\n      <svg viewBox="0 0 200 115" width="220" height="128">\n        ' + bandPaths +
+      '\n        <line x1="' + cx + '" y1="' + cy + '" x2="' + nx + '" y2="' + ny + '" stroke="' + 'var(--ink)' + '" stroke-width="3" stroke-linecap="round"/>\n        <circle cx="' + cx + '" cy="' + cy + '" r="5" fill="var(--ink)"/>\n      </svg>';
+  }
+
+  function renderLocation(loc, data){
+    const idx = nearestIndex(data.hourly.time);
+    const h = data.hourly;
+    const aqi = h.us_aqi ? h.us_aqi[idx] : null;
+    const band = bandFor(aqi);
+    const bandColor = band ? band.color : '#6EC1E4';
+
+    setAtmosphere(bandColor);
+
+    const pollutants = [
+      {key:'pm2_5', label:'PM2.5', unit:'µg/m³'},
+      {key:'pm10', label:'PM10', unit:'µg/m³'},
+      {key:'carbon_monoxide', label:'CO', unit:'µg/m³'},
+      {key:'nitrogen_dioxide', label:'NO₂', unit:'µg/m³'},
+      {key:'sulphur_dioxide', label:'SO₂', unit:'µg/m³'},
+      {key:'ozone', label:'O₃', unit:'µg/m³'},
+    ];
+    const pollutantCards = pollutants.map(p => {
+      const v = h[p.key] ? h[p.key][idx] : null;
+      return '<div class="pollutant-card">\n        <div class="pname">' + p.label + '</div>\n        <div class="pval">' + (v != null ? Math.round(v*10)/10 : '—') + '</div>\n        <div class="punit">' + p.unit + '</div>\n      </div>';
+    }).join('');
+
+    const trend = dailyMaxAqi(h.time, h.us_aqi || []);
+    const last7 = trend.slice(-7);
+
+    mainArea.innerHTML = '\n      <div class="top-row">\n        <div class="panel glass">\n          <div class="panel-head">Your area</div>\n          <div class="panel-body">\n            <div class="loc-name">' + loc.name + (loc.admin1 ? ', ' + loc.admin1 : '') + '</div>\n            <div class="loc-meta">' + (loc.country || '') + ' · lat ' + loc.latitude.toFixed(3) + ', lon ' + loc.longitude.toFixed(3) + '</div>\n            <div class="gauge-wrap">\n              <div class="gauge-glow" style="filter:drop-shadow(0 0 22px ' + hexToRgba(bandColor,0.45) + ')">' + gaugeSVG(aqi || 0, bandColor) + '</div>\n              <div class="gauge-aqi-label">Air Quality Score</div>\n              <div class="gauge-num" style="color:' + bandColor + '">' + (aqi != null ? Math.round(aqi) : '—') + '</div>\n              <div class="gauge-cat">' + (band ? band.label : 'No data') + '</div>\n            </div>\n            ' + (band ? '<div class="advisory" style="border-color:' + hexToRgba(bandColor,0.5) + '; background:' + hexToRgba(bandColor,0.14) + ';">\n              <strong style="color:' + bandColor + '">Advisory</strong>' + band.advice + '\n            </div>' : '') + '\n          </div>\n        </div>\n\n        <div class="panel glass">\n          <div class="panel-head">Air details (for reference)</div>\n          <div class="panel-body">\n            <p class="simple-note">These numbers show common air pollutants. The main score and health advice on the left are the easiest things to follow.</p><div class="pollutant-grid">' + pollutantCards + '</div>\n          </div>\n        </div>\n      </div>\n\n      <div class="panel glass">\n        <div class="panel-head">Air quality over the last 7 days</div>\n        <div class="chart-wrap"><canvas id="trendChart"></canvas></div>\n        <div class="scale-key">\n          ' + AQI_BANDS.map(b => '<span><i style="background:' + b.color + '"></i>' + b.label + ' (≤' + b.max + ')</span>').join('') + '\n        </div>\n      </div>\n    ';
+
+    updatedAt.textContent = 'Updated ' + new Date().toLocaleString();
+
+    if(typeof Chart === 'undefined'){
+      document.querySelector('.chart-wrap').innerHTML =
+        '<div class="status-msg error">Chart.js failed to load from CDN — check your connection. Trend data: ' +
+        last7.map(d => d.day + ': ' + Math.round(d.value)).join(', ') + '</div>';
+      return;
+    }
+
+    const ctx = document.getElementById('trendChart').getContext('2d');
+    if(chartInstance) chartInstance.destroy();
+    chartInstance = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: last7.map(d => d.day.slice(5)),
+        datasets: [{
+          label: 'Peak Air Quality Score',
+          data: last7.map(d => Math.round(d.value)),
+          borderColor: '#6EC1E4',
+          backgroundColor: 'rgba(110,193,228,0.16)',
+          fill: true,
+          tension: 0.25,
+          pointBackgroundColor: last7.map(d => (bandFor(d.value)||{}).color || '#6EC1E4'),
+          pointBorderColor: 'rgba(255,255,255,0.5)',
+          pointRadius: 4,
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { ticks:{ color:'rgba(242,245,247,0.55)' }, grid:{ color:'rgba(255,255,255,0.06)' } },
+          y: { beginAtZero: true, suggestedMax: 150,
+            ticks:{ color:'rgba(242,245,247,0.55)' },
+            grid:{ color:'rgba(255,255,255,0.06)' },
+            title: { display: true, text: 'Air Quality Score', color:'rgba(242,245,247,0.55)' } }
+        }
+      }
+    });
+  }
+
+})();
+</script>
+</body>
+</html>
